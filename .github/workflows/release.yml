@@ -1,0 +1,59 @@
+name: Build and release packs
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Install build dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Download the Minecraft 26.3 client
+        run: |
+          curl --fail --silent --show-error --retry 3 --output client.jar \
+            https://piston-data.mojang.com/v1/objects/e877b6a07acd633fb3bb475002175cec036e7b87/client.jar
+          echo 'e877b6a07acd633fb3bb475002175cec036e7b87  client.jar' | sha1sum --check
+      - name: Build the Java and Bedrock packs
+        run: |
+          python build.py client.jar --output dist/packs
+          python -m zipfile -c dist/breastplates-packs.zip dist/packs/*
+      - name: Upload the built packs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: breastplates-packs
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: breastplates-packs
+          path: dist
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/breastplates-packs.zip dist/packs/* \
+            --verify-tag --title "Breastplates $GITHUB_REF_NAME" \
+            --notes "For Minecraft Java 26.3 servers with optional Geyser support. Download breastplates-packs.zip for all four installation files. See the README for setup."
